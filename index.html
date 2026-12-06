@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>สแกนนับสต๊อก</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a fast shop-floor tool, calm and loud only when it counts
+   IDEA: a stock-count clipboard with a price-gun label tape
+   PICTURE: the giant running total + the scan box, then the tally list
+   COLOUR and TYPE: ink + white, one label-tape yellow; IBM Plex Sans Thai
+   LAYOUT: one column on phone; scan left / list right on iPad */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#121212);--card:light-dark(#fff,#1d1d1d);--ink:light-dark(#141414,#f2f2ee);--mut:light-dark(#62625e,#a5a5a0);--line:light-dark(#dcdcd6,#333);--tape:#ffd21f;--tapeInk:#141414;--ok:light-dark(#11795a,#4fd1a1);--bad:light-dark(#c4321c,#ff7a63);--warn:light-dark(#9a6a00,#ffc44d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible,label.btn:focus-within{outline:3px solid var(--tape);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.pri{background:var(--tape);color:var(--tapeInk);border-color:var(--tape)}
+.small{font-size:13px;color:var(--mut)}
+h2{font-size:20px;margin:0 0 10px;line-height:1.2}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:16px max(4vw,14px) 40px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){.wrap{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}.doc{grid-column:1/-1}}
+.top{background:var(--tape);color:var(--tapeInk);border-radius:20px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;grid-column:1/-1}
+.top h1{margin:0;font-size:clamp(24px,4vw,34px);line-height:1.05}
+.tot{display:flex;gap:22px;align-items:end}
+.tot b{display:block;font-size:clamp(44px,9vw,68px);line-height:.95;font-variant-numeric:tabular-nums}
+.tot span{font-size:13px;font-weight:600}
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:16px}
+</style>
+<div class="wrap">
+<header class="top">
+  <div><h1>สแกนนับสต๊อก</h1><div style="font-size:14px">สแกน 1 ครั้ง = 1 ชิ้น · มีเสียงทุกครั้ง</div></div>
+  <div class="tot"><div><b id="totQty">0</b><span>ชิ้นทั้งหมด</span></div><div><b id="totSku" style="font-size:clamp(28px,5vw,40px)">0</b><span>รายการ</span></div></div>
+</header>
+
+<style>
+.scan{display:grid;gap:12px}
+#reader{width:100%;border-radius:14px;overflow:hidden;background:#000;display:none}
+#reader.on{display:block}
+#reader video{width:100%!important;display:block}
+.flash{border-radius:14px;padding:14px 16px;background:var(--bg);border:1.5px dashed var(--line);min-height:76px}
+.flash.hit{border:2px solid var(--ok);animation:pop .35s}
+.flash.err{border:2px solid var(--bad)}
+@keyframes pop{0%{transform:scale(.97)}100%{transform:none}}
+.flash .code{font-size:22px;font-weight:700;word-break:break-all}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row>*{flex:1 1 150px}
+.in{display:flex;gap:8px}
+.in input{flex:1;min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<section class="card scan" aria-label="สแกน">
+  <h2>สแกน</h2>
+  <div id="reader"></div>
+  <div class="flash" id="flash" aria-live="polite"><div class="small">ล่าสุด</div><div class="code" id="lastCode">ยังไม่มีการสแกน</div><div class="small" id="lastInfo"></div></div>
+  <div class="row">
+    <button class="btn pri" id="camBtn">เปิดกล้องสแกนต่อเนื่อง</button>
+    <label class="btn" style="min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-weight:600;cursor:pointer;padding:0 16px">ถ่ายรูปบาร์โค้ด<input type="file" id="snap" accept="image/*" capture="environment"></label>
+  </div>
+  <p class="small" id="camNote" style="margin:0">ใช้ได้ทั้ง QR และบาร์โค้ด (EAN, Code128 ฯลฯ) · ถ้ากล้องสดเปิดไม่ได้ ให้กด “ถ่ายรูปบาร์โค้ด” ทีละชิ้น</p>
+  <form class="in" id="manForm" autocomplete="off">
+    <input id="man" inputmode="text" placeholder="พิมพ์รหัส หรือใช้เครื่องยิงบาร์โค้ด แล้วกด Enter" aria-label="รหัสสินค้า">
+    <button class="pri" type="submit">+1</button>
+  </form>
+  <div class="row"><button id="undo">ย้อนการสแกนล่าสุด</button><button id="sound" aria-pressed="true">เสียง: เปิด</button></div>
+</section>
+
+<style>
+.listhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.listhead input{min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;flex:1 1 160px}
+ol.items{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:62vh;overflow:auto}
+.it{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 8px 8px 4px;border-bottom:1px solid var(--line)}
+.it.new{background:color-mix(in srgb,var(--tape) 28%,transparent);border-radius:10px}
+.it .n{font-size:13px;color:var(--mut);text-align:right;font-variant-numeric:tabular-nums}
+.it .c{font-weight:700;word-break:break-all}
+.it .t{font-size:13px;color:var(--mut)}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{min-width:44px;padding:0}
+.qty b{min-width:44px;text-align:center;font-size:22px;font-variant-numeric:tabular-nums}
+.empty{padding:28px 8px;text-align:center;color:var(--mut)}
+</style>
+<section class="card" aria-label="รายการที่นับ">
+  <div class="listhead"><h2 style="margin:0">รายการที่นับได้</h2><input id="find" placeholder="ค้นหารหัส" aria-label="ค้นหารหัส"></div>
+  <ol class="items" id="items"></ol>
+  <div class="row" style="margin-top:12px"><button id="copy">คัดลอกเป็นข้อความ</button><button id="clear">ล้างทั้งหมด</button></div>
+  <p class="small" id="copyMsg" style="margin:6px 0 0"></p>
+</section>
+
+<style>
+.doc .drop{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.doc img{max-height:120px;border-radius:10px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.st{font-weight:700;white-space:nowrap}.st.ok{color:var(--ok)}.st.bad{color:var(--bad)}.st.warn{color:var(--warn)}
+.pg{border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;margin-top:10px}.pg summary{cursor:pointer;min-height:36px}.pgb{display:grid;gap:8px;padding-top:8px}.pgr{display:flex;gap:10px;align-items:center;justify-content:space-between;font-weight:600;word-break:break-all}.pgr input{width:96px;flex:none;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;text-align:right}
+.sum{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;font-weight:600}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<section class="card doc" aria-label="ตรวจกับใบ Carton Manifest">
+  <h2>ตรวจกับใบ Carton Manifest</h2>
+  <p style="margin:0 0 12px">ถ่ายรูปใบ Carton Manifest ทีละใบ (1 ใบ = 1 กล่อง) ระบบจะอ่านเลข Barcode กับ Qty แล้วรวมทุกใบ จากนั้นเทียบกับที่สแกนได้ว่า ตรง ขาด หรือเกิน</p>
+  <div class="drop">
+    <label class="btn pri" style="min-height:44px;border-radius:12px;padding:0 16px;font-weight:600;cursor:pointer">ถ่ายรูปใบถัดไป<input type="file" id="docIn" accept="image/*" capture="environment"></label>
+    <label class="btn" style="min-height:44px;border-radius:12px;border:1.5px solid var(--line);padding:0 16px;font-weight:600;cursor:pointer">เลือกรูปจากเครื่อง<input type="file" id="docPick" accept="image/*" multiple></label>
+    <button id="docClear">ล้างใบเอกสาร</button>
+    <img id="docPrev" alt="รูปเอกสารล่าสุด" hidden>
+  </div>
+  <p class="small" id="docMsg" style="margin:10px 0 0">ถ่ายตรงจากด้านบน ให้เห็นตารางกับบรรทัด Total ชัด ไม่มีเงา ปากกาไฮไลต์ไม่เป็นไร</p>
+  <div id="pages"></div>
+  <div id="docOut"></div>
+</section>
+</div>
+
+<div id="reader-file" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').replace(/[^0-9A-Za-z]/g,'').toUpperCase();
+const KEY='scancount-v1';
+let items=[],log=[],soundOn=true,lastNew=null,ac=null;
+try{const d=JSON.parse(localStorage.getItem(KEY)||'{}');items=d.items||[];log=d.log||[]}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({items,log}))}catch(e){}};
+
+function audio(){try{if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
+document.addEventListener('pointerdown',audio,{once:false,passive:true});
+function beep(ok=true){
+  if(navigator.vibrate)try{navigator.vibrate(ok?60:[80,60,80])}catch(e){}
+  if(!soundOn)return;audio();if(!ac)return;
+  const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+  o.type='square';o.frequency.value=ok?1650:320;
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.25,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+(ok?0.13:0.35));
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+(ok?0.15:0.37));
+}
+
+function add(code,src){
+  code=String(code||'').trim();if(!code){beep(false);return}
+  let it=items.find(x=>x.code===code);
+  if(!it){it={code,qty:0,first:Date.now()};items.unshift(it)}
+  it.qty++;it.at=Date.now();log.push(code);lastNew=code;
+  items.sort((a,b)=>b.at-a.at);
+  save();render();beep(true);
+  const f=$('flash');f.className='flash';void f.offsetWidth;f.className='flash hit';
+  $('lastCode').textContent=code;
+  $('lastInfo').textContent='ชิ้นที่ '+it.qty+' ของรหัสนี้ · '+src;
+}
+function fail(msg){beep(false);const f=$('flash');f.className='flash err';$('lastCode').textContent='อ่านไม่ได้';$('lastInfo').textContent=msg}
+
+function render(){
+  const q=norm($('find').value);
+  const list=items.filter(i=>!q||norm(i.code).includes(q));
+  $('totQty').textContent=items.reduce((s,i)=>s+i.qty,0);
+  $('totSku').textContent=items.length;
+  if(typeof compare==='function'&&pages)try{compare()}catch(e){}
+  $('items').innerHTML=list.length?list.map((it,k)=>`<li class="it${it.code===lastNew?' new':''}"><span class="n">${k+1}</span><div><div class="c">${esc(it.code)}</div><div class="t">สแกนล่าสุด ${new Date(it.at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}</div></div><div class="qty"><button data-a="-" data-c="${esc(it.code)}" aria-label="ลด">−</button><b>${it.qty}</b><button data-a="+" data-c="${esc(it.code)}" aria-label="เพิ่ม">+</button></div></li>`).join(''):`<li class="empty">${items.length?'ไม่พบรหัสที่ค้นหา':'ยังไม่มีสินค้า เริ่มสแกนได้เลย'}</li>`;
+}
+$('items').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const it=items.find(x=>x.code===b.dataset.c);if(!it)return;
+  if(b.dataset.a==='+'){add(it.code,'กดเพิ่มเอง');return}
+  it.qty--;const i=log.lastIndexOf(it.code);if(i>-1)log.splice(i,1);
+  if(it.qty<=0)items=items.filter(x=>x!==it);
+  save();render();
+});
+$('find').addEventListener('input',render);
+$('manForm').addEventListener('submit',e=>{e.preventDefault();const v=$('man').value;$('man').value='';add(v,'พิมพ์/เครื่องยิง');$('man').focus()});
+$('undo').addEventListener('click',()=>{
+  const c=log.pop();if(!c)return;const it=items.find(x=>x.code===c);
+  if(it){it.qty--;if(it.qty<=0)items=items.filter(x=>x!==it)}
+  save();render();$('lastCode').textContent='ย้อนแล้ว: '+c;$('lastInfo').textContent='';
+});
+$('sound').addEventListener('click',e=>{soundOn=!soundOn;e.target.textContent='เสียง: '+(soundOn?'เปิด':'ปิด');e.target.setAttribute('aria-pressed',soundOn);if(soundOn)beep(true)});
+$('copy').addEventListener('click',async()=>{
+  const d=new Date();const txt='นับสต๊อก '+d.toLocaleDateString('th-TH')+' '+d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+'\n'+items.map((i,k)=>`${k+1}. ${i.code} = ${i.qty}`).join('\n')+`\nรวม ${items.length} รายการ ${items.reduce((s,i)=>s+i.qty,0)} ชิ้น`;
+  try{await navigator.clipboard.writeText(txt);$('copyMsg').textContent='คัดลอกแล้ว วางใน LINE หรือโน้ตได้เลย'}catch(e){$('copyMsg').textContent='คัดลอกอัตโนมัติไม่ได้ในหน้านี้'}
+});
+let clearArm=0;
+$('clear').addEventListener('click',e=>{
+  if(Date.now()-clearArm>4000){clearArm=Date.now();e.target.textContent='กดอีกครั้งเพื่อยืนยันล้าง';setTimeout(()=>e.target.textContent='ล้างทั้งหมด',4000);return}
+  items=[];log=[];lastNew=null;save();render();e.target.textContent='ล้างทั้งหมด';clearArm=0;
+});
+
+/* camera */
+let cam=null,camOn=false,lastHit={c:'',t:0};
+$('camBtn').addEventListener('click',async()=>{
+  audio();
+  if(typeof Html5Qrcode==='undefined'){$('camNote').textContent='ตัวสแกนยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง';return}
+  if(camOn){try{await cam.stop()}catch(e){}camOn=false;$('reader').className='';$('camBtn').textContent='เปิดกล้องสแกนต่อเนื่อง';return}
+  cam=cam||new Html5Qrcode('reader',{verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});$('reader').className='on';
+  try{
+    await cam.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>({width:Math.floor(w*.8),height:Math.floor(Math.min(h,w)*.45)})},txt=>{
+      const now=Date.now();if(txt===lastHit.c&&now-lastHit.t<1500)return;
+      lastHit={c:txt,t:now};add(txt,'กล้อง');
+    },()=>{});
+    camOn=true;$('camBtn').textContent='ปิดกล้อง';$('camNote').textContent='เล็งบาร์โค้ดในกรอบ รหัสเดิมซ้ำต้องเว้น 1.5 วินาที (กันนับเบิ้ล)';
+  }catch(e){
+    $('reader').className='';
+    $('camNote').textContent=window.self!==window.top?'แอป Claude บล็อกกล้องสด ใช้ “ถ่ายรูปบาร์โค้ด” แทน (1 รูป = 1 ชิ้น) หรือเปิดหน้านี้จากลิงก์เว็บของร้านเพื่อสแกนต่อเนื่อง':'เปิดกล้องไม่ได้ ตรวจว่ากด “อนุญาตกล้อง” แล้ว และเปิดผ่านลิงก์ https (ตั้งค่า > Safari/Chrome > กล้อง > อนุญาต)';
+  }
+});
+const fileScan=new Promise(r=>{const w=()=>typeof Html5Qrcode!=='undefined'?r(new Html5Qrcode('reader-file')):setTimeout(w,200);w()});
+async function shrink(file,max){
+  const img=await createImageBitmap(file).catch(()=>null);if(!img)return file;
+  const k=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');
+  c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return await new Promise(r=>c.toBlob(b=>r(b?new File([b],'p.jpg',{type:'image/jpeg'}):file),'image/jpeg',.9));
+}
+$('snap').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  $('lastCode').textContent='กำลังอ่าน…';$('lastInfo').textContent='';
+  try{
+    let txt=null;
+    if('BarcodeDetector' in window){try{const r=await new BarcodeDetector().detect(await createImageBitmap(f));if(r[0])txt=r[0].rawValue}catch(x){}}
+    if(!txt){const s=await fileScan;txt=await s.scanFile(await shrink(f,1400),false)}
+    add(txt,'รูปถ่าย');
+  }catch(x){fail('ถ่ายใหม่ให้บาร์โค้ดใหญ่ ชัด ไม่เอียง หรือพิมพ์รหัสเอง')}
+});
+
+/* document check: Carton Manifest pages */
+const DKEY='scancount-docs-v1';
+let pages=[];try{pages=JSON.parse(localStorage.getItem(DKEY)||'[]')}catch(e){}
+const saveDocs=()=>{try{localStorage.setItem(DKEY,JSON.stringify(pages))}catch(e){}};
+let sample=null,openPg=null;
+window.claude&&claude.use('sample').then(s=>{sample=s}).catch(()=>{});
+const PROMPT=`You read a photo of a "CARTON MANIFEST/LABEL" page from a retail warehouse (one page = one carton).
+Table columns: No. | Barcode (13-digit EAN, e.g. 4812456121750) | Product/SKU (e.g. 60005410TN00100Q) | Description | Year Season | Season | Style | Color | Size | Price | UOM | Qty.
+Qty is the LAST column (integer). Ignore handwriting, ticks, highlighter, signatures, and the Style column's wrapped digit on the next line.
+Also read "Pack No" (e.g. OU20261103596) and the number after "Total Qty/Pack".
+Never invent lines; if a digit is unreadable use "?".
+Return ONLY JSON: {"pack":"","total":0,"items":[{"code":"barcode","alt":"sku","name":"description","qty":0}],"note":"short Thai note if anything is unclear, else empty"}`;
+function loadTess(){return new Promise((res,rej)=>{if(window.Tesseract)return res(window.Tesseract);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=()=>res(window.Tesseract);s.onerror=rej;document.head.appendChild(s)})}
+const fixDigits=t=>{const d=(t.match(/\d/g)||[]).length;return d>=t.length*0.6?t.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/S/g,'5').replace(/B/g,'8'):t};
+function parseText(text){
+  const items=[];
+  text.split('\n').forEach(line=>{
+    const toks=line.split(/\s+/).map(t=>t.replace(/[^0-9A-Za-z.\-\/|_]/g,'')).filter(Boolean);
+    const fx=toks.map(t=>/[.\/_]/.test(t)?t:fixDigits(t));
+    let ci=fx.findIndex(t=>/^\d{12,14}$/.test(t));
+    if(ci<0)ci=fx.findIndex(t=>/^\d{8,}$/.test(t.replace(/-/g,'')));
+    if(ci<0)return;
+    const alt=fx.slice(ci+1).find(t=>/^\d{6,}[A-Z0-9]{4,}$/i.test(t))||'';
+    const last=fx[fx.length-1];
+    const qty=fx.length-1>ci&&/^\d{1,4}$/.test(last)?parseInt(last):NaN;
+    items.push({code:fx[ci],alt,name:'',qty:isNaN(qty)?0:qty});
+  });
+  const pk=text.match(/OU\s?\d{8,}/i);
+  const tt=text.match(/Total\s*Qty\s*\/?\s*Pack\D{0,12}(\d{1,5})/i);
+  return {pack:pk?pk[0].replace(/\s/g,'').toUpperCase():'',total:tt?parseInt(tt[1]):0,items};
+}
+async function ocrPage(img){
+  const T=await loadTess();
+  const r=await T.recognize(img,'eng',{logger:m=>{if(m.status==='recognizing text')$('docMsg').textContent='กำลังอ่านเอกสาร… '+Math.round(m.progress*100)+'%'}});
+  const text=(r&&r.data&&r.data.text)||'';
+  const p=parseText(text);p.raw=text;p.src='ตัวอ่านในเครื่อง';return p;
+}
+async function gray(file,max){
+  const b=await createImageBitmap(file).catch(()=>null);if(!b)return file;
+  const k=Math.min(1,max/Math.max(b.width,b.height)),c=document.createElement('canvas');
+  c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const x=c.getContext('2d');
+  x.filter='grayscale(1) contrast(1.6)';x.drawImage(b,0,0,c.width,c.height);
+  return await new Promise(r=>c.toBlob(o=>r(o||file),'image/jpeg',.92));
+}
+async function readDoc(file){
+  const p0=$('docPrev');
+  try{
+    let pg;
+    if(sample){
+      const img=await shrink(file,2000);p0.src=URL.createObjectURL(img);p0.hidden=false;
+      $('docMsg').textContent='กำลังอ่านเอกสาร… 10–30 วินาที';
+      pg=await sample.json(PROMPT,{images:[img],modelTier:'default'});pg.src='AI';
+    }else{
+      const img=await gray(file,2600);p0.src=URL.createObjectURL(img);p0.hidden=false;
+      $('docMsg').textContent='กำลังโหลดตัวอ่านเอกสาร (ครั้งแรก 20–60 วินาที)…';
+      pg=await ocrPage(img);
+    }
+    pg.items=(Array.isArray(pg.items)?pg.items:[]).filter(d=>d&&(d.code||d.alt)).map(d=>({code:String(d.code||d.alt),alt:String(d.alt||''),name:String(d.name||''),qty:parseInt(d.qty)||0}));
+    pg.pack=String(pg.pack||'');pg.total=parseInt(pg.total)||0;
+    if(!pg.items.length){$('docMsg').textContent='ไม่พบรายการในรูป ลองถ่ายใหม่ให้ตารางชัดขึ้น';beep(false);return}
+    if(pg.pack&&pages.some(x=>x.pack===pg.pack)){$('docMsg').textContent='ใบ '+pg.pack+' เพิ่มไปแล้ว ไม่นับซ้ำ';beep(false);return}
+    pg.id=Date.now()+''+Math.random().toString(36).slice(2,6);
+    pages.push(pg);saveDocs();
+    const sum=pg.items.reduce((s,i)=>s+i.qty,0);
+    $('docMsg').textContent=`เพิ่มใบที่ ${pages.length} แล้ว`+(pg.total&&sum!==pg.total?' · ยอดที่อ่านได้ไม่ตรงกับ Total ในใบ ให้กดแก้ตัวเลข':'');
+    if(pg.total&&sum!==pg.total){openPg=pg.id;beep(false)}else beep(true);
+    renderDocs();
+  }catch(e){
+    $('docMsg').textContent=e&&e.code==='not_granted'?'ยังไม่ได้อนุญาตให้อ่านรูป ถ่ายใหม่แล้วกดอนุญาต':e&&e.code==='rate_limited'?'ใช้งานถี่เกินไป รอสักครู่แล้วลองใหม่':'อ่านเอกสารไม่สำเร็จ ตรวจอินเทอร์เน็ตหรือถ่ายใหม่ให้ชัดขึ้น';beep(false);
+  }
+}
+function same(a,b){a=norm(a);b=norm(b);if(!a||!b)return false;return a===b||a.replace(/^0+/,'')===b.replace(/^0+/,'')}
+function renderDocs(){
+  $('pages').innerHTML=pages.map((p,k)=>{
+    const sum=p.items.reduce((s,i)=>s+i.qty,0),bad=p.total&&sum!==p.total;
+    return `<details class="pg" data-id="${esc(p.id)}"${openPg===p.id?' open':''}><summary><b>ใบที่ ${k+1}</b> ${esc(p.pack||'')} · ${p.items.length} รายการ · ${sum} ชิ้น${p.total?` <span class="st ${bad?'bad':'ok'}">Total ในใบ ${p.total}${bad?' ไม่ตรง':' ✓'}</span>`:''} <span class="small">(${esc(p.src||'')})</span></summary>
+<div class="pgb">${p.items.map((d,j)=>`<label class="pgr"><span>${esc(d.code)}${d.alt?`<br><span class="small">${esc(d.alt)}</span>`:''}</span><input type="number" inputmode="numeric" min="0" value="${d.qty}" data-p="${esc(p.id)}" data-j="${j}" aria-label="Qty ${esc(d.code)}"></label>`).join('')}
+<button data-del="${esc(p.id)}">ลบใบนี้</button>${p.raw?`<details><summary class="small">ข้อความที่อ่านได้</summary><pre style="white-space:pre-wrap;font-size:13px">${esc(p.raw)}</pre></details>`:''}</div></details>`}).join('');
+  compare();
+}
+function compare(){
+  if(!pages.length){$('docOut').innerHTML='';return}
+  const want=[];
+  pages.forEach(p=>p.items.forEach(d=>{const w=want.find(x=>same(x.code,d.code)||(d.alt&&same(x.alt,d.alt)));if(w)w.qty+=d.qty;else want.push({code:d.code,alt:d.alt,name:d.name,qty:d.qty})}));
+  const used=new Set();
+  const rows=want.map(d=>{const it=items.find(i=>same(i.code,d.code)||same(i.code,d.alt));if(it)used.add(it.code);const got=it?it.qty:0,df=got-d.qty;
+    return {code:d.code,name:d.name||d.alt,want:d.qty,got,st:df===0?['ok','ตรง']:df<0?['bad','ขาด '+(-df)]:['warn','เกิน '+df]}});
+  items.filter(i=>!used.has(i.code)).forEach(i=>rows.push({code:i.code,name:'',want:0,got:i.qty,st:['warn','ไม่มีในใบ']}));
+  const n=k=>rows.filter(x=>x.st[0]===k).length,tw=want.reduce((s,d)=>s+d.qty,0),tg=items.reduce((s,i)=>s+i.qty,0);
+  $('docOut').innerHTML=`<div class="sum"><span>ในใบรวม ${pages.length} ใบ: ${tw} ชิ้น</span><span>สแกนได้: ${tg} ชิ้น</span><span class="st ok">ตรง ${n('ok')}</span><span class="st bad">ขาด ${n('bad')}</span><span class="st warn">เกิน/ไม่มีในใบ ${n('warn')}</span></div>
+<table class="stack"><thead><tr><th>Barcode</th><th>สินค้า</th><th>ในใบ</th><th>สแกนได้</th><th>ผล</th></tr></thead><tbody>${rows.map(x=>`<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.name)}</td><td class="num">${x.want}</td><td class="num">${x.got}</td><td class="st ${x.st[0]}">${esc(x.st[1])}</td></tr>`).join('')}</tbody></table>
+<p class="small">ตัวเลขในใบอ่านจากรูป ถ้าเจอเลขแปลก กดที่ใบด้านบนเพื่อแก้ Qty ให้ตรงกับใบจริง</p>`;
+}
+$('pages').addEventListener('change',e=>{const t=e.target;if(!t.dataset.p)return;const p=pages.find(x=>x.id===t.dataset.p);if(!p)return;p.items[+t.dataset.j].qty=Math.max(0,parseInt(t.value)||0);openPg=p.id;saveDocs();renderDocs()});
+$('pages').addEventListener('click',e=>{const b=e.target.closest('button[data-del]');if(!b)return;pages=pages.filter(x=>x.id!==b.dataset.del);saveDocs();renderDocs()});
+$('pages').addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('pg'))openPg=d.open?d.dataset.id:(openPg===d.dataset.id?null:openPg)},true);
+let dArm=0;
+$('docClear').addEventListener('click',e=>{if(Date.now()-dArm>4000){dArm=Date.now();e.target.textContent='กดอีกครั้งเพื่อยืนยัน';setTimeout(()=>e.target.textContent='ล้างใบเอกสาร',4000);return}pages=[];saveDocs();renderDocs();dArm=0;e.target.textContent='ล้างใบเอกสาร'});
+$('docIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)readDoc(f)});
+$('docPick').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';for(const f of fs)await readDoc(f)});
+
+renderDocs();
+render();
+}
+</script>
+</body>
+</html>
