@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>สแกนนับสต๊อก</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffd21f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="สแกนนับสต๊อก">
+<link rel="apple-touch-icon" href="icon-512.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -40,7 +46,7 @@ h2{font-size:20px;margin:0 0 10px;line-height:1.2}
 </style>
 <div class="wrap">
 <header class="top">
-  <div><h1>สแกนนับสต๊อก</h1><div style="font-size:14px">สแกน 1 ครั้ง = 1 ชิ้น · มีเสียงทุกครั้ง</div></div>
+  <div><h1>สแกนนับสต๊อก</h1><div style="font-size:14px">สแกน 1 ครั้ง = 1 ชิ้น · มีเสียงทุกครั้ง</div><div id="offline" style="font-size:13px;font-weight:600;margin-top:4px"></div></div>
   <div class="tot"><div><b id="totQty">0</b><span>ชิ้นทั้งหมด</span></div><div><b id="totSku" style="font-size:clamp(28px,5vw,40px)">0</b><span>รายการ</span></div></div>
 </header>
 
@@ -125,7 +131,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 </div>
 
 <div id="reader-file" hidden></div>
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="html5-qrcode.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -200,10 +206,12 @@ $('camBtn').addEventListener('click',async()=>{
   audio();
   if(typeof Html5Qrcode==='undefined'){$('camNote').textContent='ตัวสแกนยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง';return}
   if(camOn){try{await cam.stop()}catch(e){}camOn=false;$('reader').className='';$('camBtn').textContent='เปิดกล้องสแกนต่อเนื่อง';return}
-  cam=cam||new Html5Qrcode('reader',{verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});$('reader').className='on';
+  const F=window.Html5QrcodeSupportedFormats||{};
+  const fm=['EAN_13','EAN_8','UPC_A','UPC_E','CODE_128','CODE_39','QR_CODE'].map(k=>F[k]).filter(v=>v!==undefined);
+  cam=cam||new Html5Qrcode('reader',{verbose:false,formatsToSupport:fm.length?fm:undefined,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});$('reader').className='on';
   try{
-    await cam.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>({width:Math.floor(w*.8),height:Math.floor(Math.min(h,w)*.45)})},txt=>{
-      const now=Date.now();if(txt===lastHit.c&&now-lastHit.t<1500)return;
+    await cam.start({facingMode:'environment'},{fps:20,disableFlip:true,qrbox:(w,h)=>({width:Math.floor(w*.9),height:Math.max(80,Math.floor(Math.min(h,w)*.4))}),videoConstraints:{facingMode:'environment',width:{ideal:1280},height:{ideal:720},advanced:[{focusMode:'continuous'}]}},txt=>{
+      const now=Date.now();if(txt===lastHit.c&&now-lastHit.t<1200)return;
       lastHit={c:txt,t:now};add(txt,'กล้อง');
     },()=>{});
     camOn=true;$('camBtn').textContent='ปิดกล้อง';$('camNote').textContent='เล็งบาร์โค้ดในกรอบ รหัสเดิมซ้ำต้องเว้น 1.5 วินาที (กันนับเบิ้ล)';
@@ -242,28 +250,45 @@ Qty is the LAST column (integer). Ignore handwriting, ticks, highlighter, signat
 Also read "Pack No" (e.g. OU20261103596) and the number after "Total Qty/Pack".
 Never invent lines; if a digit is unreadable use "?".
 Return ONLY JSON: {"pack":"","total":0,"items":[{"code":"barcode","alt":"sku","name":"description","qty":0}],"note":"short Thai note if anything is unclear, else empty"}`;
-function loadTess(){return new Promise((res,rej)=>{if(window.Tesseract)return res(window.Tesseract);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=()=>res(window.Tesseract);s.onerror=rej;document.head.appendChild(s)})}
+function loadTess(){return new Promise((res,rej)=>{if(window.Tesseract)return res(window.Tesseract);const s=document.createElement('script');s.src='tesseract.min.js';s.onload=()=>res(window.Tesseract);s.onerror=rej;document.head.appendChild(s)})}
 const fixDigits=t=>{const d=(t.match(/\d/g)||[]).length;return d>=t.length*0.6?t.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/S/g,'5').replace(/B/g,'8'):t};
 function parseText(text){
   const items=[];
   text.split('\n').forEach(line=>{
-    const toks=line.split(/\s+/).map(t=>t.replace(/[^0-9A-Za-z.\-\/|_]/g,'')).filter(Boolean);
-    const fx=toks.map(t=>/[.\/_]/.test(t)?t:fixDigits(t));
-    let ci=fx.findIndex(t=>/^\d{12,14}$/.test(t));
-    if(ci<0)ci=fx.findIndex(t=>/^\d{8,}$/.test(t.replace(/-/g,'')));
+    const raw=line.split(/\s+/).filter(Boolean);
+    const cl=raw.map(t=>{const c=t.replace(/[^0-9A-Za-z.\-\/_]/g,'');return /[.\/_]/.test(c)?c:fixDigits(c)});
+    let ci=cl.findIndex(t=>/^\d{12,14}$/.test(t));
+    if(ci<0)ci=cl.findIndex(t=>/^\d{8,}$/.test(t.replace(/-/g,'')));
     if(ci<0)return;
-    const alt=fx.slice(ci+1).find(t=>/^\d{6,}[A-Z0-9]{4,}$/i.test(t))||'';
-    const last=fx[fx.length-1];
-    const qty=fx.length-1>ci&&/^\d{1,4}$/.test(last)?parseInt(last):NaN;
-    items.push({code:fx[ci],alt,name:'',qty:isNaN(qty)?0:qty});
+    const alt=cl.slice(ci+1).find(t=>/^\d{6,}[A-Z0-9]{4,}$/i.test(t))||'';
+    let qi=-1;for(let i=cl.length-1;i>ci;i--){if(cl[i]){qi=i;break}}
+    const ok=qi>ci&&/^\d{1,4}$/.test(cl[qi].replace(/-+$/,''));
+    const unsure=!ok||cl.slice(qi+1).some(t=>t==='')||raw.slice(qi+1).length>0;
+    items.push({code:cl[ci],alt,name:'',qty:ok?parseInt(cl[qi]):0,unsure});
   });
-  const pk=text.match(/OU\s?\d{8,}/i);
-  const tt=text.match(/Total\s*Qty\s*\/?\s*Pack\D{0,12}(\d{1,5})/i);
-  return {pack:pk?pk[0].replace(/\s/g,'').toUpperCase():'',total:tt?parseInt(tt[1]):0,items};
+  const pk=text.match(/[O0]U\s?\d{8,}/i);
+  const tt=text.match(/Total\s*Qty\s*\/?\s*P[\s\S]{0,25}?(\d{2,5})\s*U/i);
+  const total=tt?parseInt(tt[1]):0;
+  const sum=items.reduce((s,i)=>s+i.qty,0);
+  if(total&&sum!==total){
+    const u=items.filter(i=>i.unsure||!i.qty);
+    if(u.length===1){const rest=sum-u[0].qty,v=total-rest;if(v>0){u[0].qty=v;u[0].calc=true}}
+  }
+  items.forEach(i=>delete i.unsure);
+  return {pack:pk?pk[0].replace(/\s/g,'').replace(/^0/,'O').toUpperCase():'',total,items};
+}
+let ocrW=null;
+async function getOcr(){
+  if(ocrW)return ocrW;
+  const T=await loadTess(),base=new URL('.',location.href).href;
+  ocrW=await T.createWorker('eng',1,{workerPath:base+'worker.min.js',corePath:base,langPath:base,workerBlobURL:false,
+    logger:m=>{if(m.status&&m.status!=='recognizing text')$('docMsg').textContent='เตรียมตัวอ่านเอกสาร… '+Math.round((m.progress||0)*100)+'%'}});
+  return ocrW;
 }
 async function ocrPage(img){
-  const T=await loadTess();
-  const r=await T.recognize(img,'eng',{logger:m=>{if(m.status==='recognizing text')$('docMsg').textContent='กำลังอ่านเอกสาร… '+Math.round(m.progress*100)+'%'}});
+  const w=await getOcr();
+  $('docMsg').textContent='กำลังอ่านเอกสาร… (ประมาณ 10–30 วินาที)';
+  const r=await w.recognize(img);
   const text=(r&&r.data&&r.data.text)||'';
   const p=parseText(text);p.raw=text;p.src='ตัวอ่านในเครื่อง';return p;
 }
@@ -287,14 +312,16 @@ async function readDoc(file){
       $('docMsg').textContent='กำลังโหลดตัวอ่านเอกสาร (ครั้งแรก 20–60 วินาที)…';
       pg=await ocrPage(img);
     }
-    pg.items=(Array.isArray(pg.items)?pg.items:[]).filter(d=>d&&(d.code||d.alt)).map(d=>({code:String(d.code||d.alt),alt:String(d.alt||''),name:String(d.name||''),qty:parseInt(d.qty)||0}));
+    pg.items=(Array.isArray(pg.items)?pg.items:[]).filter(d=>d&&(d.code||d.alt)).map(d=>({code:String(d.code||d.alt),alt:String(d.alt||''),name:String(d.name||''),qty:parseInt(d.qty)||0,calc:!!d.calc}));
     pg.pack=String(pg.pack||'');pg.total=parseInt(pg.total)||0;
     if(!pg.items.length){$('docMsg').textContent='ไม่พบรายการในรูป ลองถ่ายใหม่ให้ตารางชัดขึ้น';beep(false);return}
     if(pg.pack&&pages.some(x=>x.pack===pg.pack)){$('docMsg').textContent='ใบ '+pg.pack+' เพิ่มไปแล้ว ไม่นับซ้ำ';beep(false);return}
     pg.id=Date.now()+''+Math.random().toString(36).slice(2,6);
     pages.push(pg);saveDocs();
     const sum=pg.items.reduce((s,i)=>s+i.qty,0);
-    $('docMsg').textContent=`เพิ่มใบที่ ${pages.length} แล้ว`+(pg.total&&sum!==pg.total?' · ยอดที่อ่านได้ไม่ตรงกับ Total ในใบ ให้กดแก้ตัวเลข':'');
+    const calc=pg.items.some(i=>i.calc);
+    $('docMsg').textContent=`เพิ่มใบที่ ${pages.length} แล้ว`+(pg.total&&sum!==pg.total?' · ยอดที่อ่านได้ไม่ตรงกับ Total ในใบ ให้กดแก้ตัวเลข':calc?' · มีเลขที่ถูกบัง คำนวณจาก Total ให้แล้ว (ขีดเหลือง) ตรวจอีกครั้ง':'');
+    if(calc)openPg=pg.id;
     if(pg.total&&sum!==pg.total){openPg=pg.id;beep(false)}else beep(true);
     renderDocs();
   }catch(e){
@@ -306,7 +333,7 @@ function renderDocs(){
   $('pages').innerHTML=pages.map((p,k)=>{
     const sum=p.items.reduce((s,i)=>s+i.qty,0),bad=p.total&&sum!==p.total;
     return `<details class="pg" data-id="${esc(p.id)}"${openPg===p.id?' open':''}><summary><b>ใบที่ ${k+1}</b> ${esc(p.pack||'')} · ${p.items.length} รายการ · ${sum} ชิ้น${p.total?` <span class="st ${bad?'bad':'ok'}">Total ในใบ ${p.total}${bad?' ไม่ตรง':' ✓'}</span>`:''} <span class="small">(${esc(p.src||'')})</span></summary>
-<div class="pgb">${p.items.map((d,j)=>`<label class="pgr"><span>${esc(d.code)}${d.alt?`<br><span class="small">${esc(d.alt)}</span>`:''}</span><input type="number" inputmode="numeric" min="0" value="${d.qty}" data-p="${esc(p.id)}" data-j="${j}" aria-label="Qty ${esc(d.code)}"></label>`).join('')}
+<div class="pgb">${p.items.map((d,j)=>`<label class="pgr"><span>${esc(d.code)}${d.alt?`<br><span class="small">${esc(d.alt)}</span>`:''}</span><input type="number" inputmode="numeric" min="0" value="${d.qty}" data-p="${esc(p.id)}" data-j="${j}" aria-label="Qty ${esc(d.code)}"${d.calc?' style="background:color-mix(in srgb,var(--tape) 45%,transparent)" title="คำนวณจาก Total"':''}></label>`).join('')}
 <button data-del="${esc(p.id)}">ลบใบนี้</button>${p.raw?`<details><summary class="small">ข้อความที่อ่านได้</summary><pre style="white-space:pre-wrap;font-size:13px">${esc(p.raw)}</pre></details>`:''}</div></details>`}).join('');
   compare();
 }
@@ -331,6 +358,19 @@ $('docClear').addEventListener('click',e=>{if(Date.now()-dArm>4000){dArm=Date.no
 $('docIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)readDoc(f)});
 $('docPick').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';for(const f of fs)await readDoc(f)});
 
+/* offline */
+(function(){
+  const el=$('offline');
+  if(window.self!==window.top||!('serviceWorker' in navigator)||!/^https:|^http:\/\/localhost/.test(location.href))return;
+  el.textContent='กำลังเตรียมใช้งานออฟไลน์…';
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='cached')el.textContent='✓ พร้อมใช้งานออฟไลน์'});
+  navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
+    if(navigator.serviceWorker.controller)navigator.serviceWorker.controller.postMessage('check');
+    else el.textContent='✓ ดาวน์โหลดครบแล้ว ปิดแล้วเปิดใหม่อีกครั้งเพื่อใช้ออฟไลน์';
+  }).catch(()=>{el.textContent='ใช้ออฟไลน์ไม่ได้ในเบราว์เซอร์นี้'});
+  const net=()=>{if(!navigator.onLine)el.textContent='ออฟไลน์อยู่ · ใช้งานได้ปกติ'};
+  addEventListener('offline',net);net();
+})();
 renderDocs();
 render();
 }
